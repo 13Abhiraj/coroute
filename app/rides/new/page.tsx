@@ -44,25 +44,39 @@ export default async function NewRidePage() {
   const { data: landmarks } = await supabase.from("landmarks").select("id, name");
 
   return (
-    <main className="mx-auto max-w-sm p-8">
-      <h1 className="text-2xl font-bold">Post a ride</h1>
-      <form action={createRide} className="mt-4 flex flex-col gap-3">
-        <select name="landmark" className="rounded border p-2" required>
-          {landmarks?.map((l) => (
-            <option key={l.id} value={l.id}>{l.name}</option>
-          ))}
-        </select>
-        <select name="pickup" className="rounded border p-2" required>
-          {PICKUPS.map((p) => <option key={p}>{p}</option>)}
-        </select>
-        <label className="text-sm">Leave from</label>
-        <input name="start" type="datetime-local" className="rounded border p-2" required />
-        <label className="text-sm">Leave by</label>
-        <input name="end" type="datetime-local" className="rounded border p-2" required />
-        <input name="seats" type="number" min={1} max={6} placeholder="Seats available" className="rounded border p-2" required />
-        <input name="fare" type="number" min={0} placeholder="Total fare (₹)" className="rounded border p-2" />
-        <button className="rounded bg-black p-2 text-white">Publish ride</button>
-      </form>
+    <main className="mx-auto max-w-md p-6">
+      <div className="rounded-2xl bg-white p-6 shadow-md">
+        <h1 className="text-2xl font-bold text-indigo-600">Post a ride</h1>
+        <form action={createRide} className="mt-5 flex flex-col gap-3">
+          <label className="text-sm font-medium">Destination</label>
+          <select name="landmark" className="rounded-lg border border-slate-300 p-3" required>
+            {landmarks?.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </select>
+
+          <label className="text-sm font-medium">Pickup point</label>
+          <select name="pickup" className="rounded-lg border border-slate-300 p-3" required>
+            {PICKUPS.map((p) => <option key={p}>{p}</option>)}
+          </select>
+
+          <label className="text-sm font-medium">Leave from</label>
+          <input name="start" type="datetime-local" className="rounded-lg border border-slate-300 p-3" required />
+
+          <label className="text-sm font-medium">Leave by</label>
+          <input name="end" type="datetime-local" className="rounded-lg border border-slate-300 p-3" required />
+
+          <label className="text-sm font-medium">Seats available (1 to 6)</label>
+          <input name="seats" type="number" min={1} max={6} className="rounded-lg border border-slate-300 p-3" required />
+
+          <label className="text-sm font-medium">Total fare in ₹ (optional)</label>
+          <input name="fare" type="number" min={0} className="rounded-lg border border-slate-300 p-3" />
+
+          <button className="mt-2 rounded-lg bg-indigo-600 p-3 font-medium text-white hover:bg-indigo-700">
+            Publish ride
+          </button>
+        </form>
+      </div>
     </main>
   );
 }
