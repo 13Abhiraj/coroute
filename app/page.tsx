@@ -5,6 +5,9 @@ export default function Home() {
       <p className="mt-2 text-gray-600">
         Share rides with students going your way.
       </p>
+      <a href="/login" className="mt-4 inline-block underline">
+        Login / Sign up
+      </a>
     </main>
   );
 }
