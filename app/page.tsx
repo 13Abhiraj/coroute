@@ -11,3 +11,6 @@ export default function Home() {
     </main>
   );
 }
+<a href="/rides" className="mt-2 inline-block underline">
+  View rides
+</a>

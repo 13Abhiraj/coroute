@@ -36,7 +36,7 @@ export default function LoginPage() {
       if (error) return setError(error.message);
     }
 
-    router.push("/");
+    router.push("/rides");
     router.refresh();
   }
 
