@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
@@ -8,18 +10,18 @@ export default function Home() {
           Share rides with students going your way.
         </p>
         <div className="mt-6 flex flex-col gap-3">
-          <a
+          <Link
             href="/rides"
             className="rounded-lg bg-indigo-600 p-3 font-medium text-white hover:bg-indigo-700"
           >
             View rides
-          </a>
-          <a
+          </Link>
+          <Link
             href="/login"
             className="rounded-lg border border-slate-300 p-3 font-medium hover:bg-slate-100"
           >
             Login / Sign up
-          </a>
+          </Link>
         </div>
       </div>
     </main>

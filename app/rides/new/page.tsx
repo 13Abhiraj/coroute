@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-
-const PICKUPS = ["Main Gate", "Library", "Hostel Area", "Student Activity Centre"];
+import { ensureProfileExists } from "@/lib/auth/ensure-profile";
+import { CAMPUS_PICKUPS } from "@/lib/campus/pickups";
+import { createRideSchema } from "@/lib/validation/rides";
 
 async function createRide(formData: FormData) {
   "use server";
@@ -9,27 +11,32 @@ async function createRide(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-const toDate = (v: FormDataEntryValue | null)=>
-    new Date(String(v).slice(0,16) + ":00+05:30");
+  const rawStart = String(formData.get("start") ?? "").slice(0, 16);
+  const rawEnd = String(formData.get("end") ?? "").slice(0, 16);
 
-const start = toDate(formData.get("start"));
-const end = toDate(formData.get("end"));
+  const parsed = createRideSchema.safeParse({
+    landmarkId: formData.get("landmark"),
+    pickupPoint: formData.get("pickup"),
+    departStart: `${rawStart}:00+05:30`,
+    departEnd: `${rawEnd}:00+05:30`,
+    seatsTotal: formData.get("seats"),
+    totalFare: formData.get("fare"),
+  });
 
-  const seats = Number(formData.get("seats"));
-  const fare = Number(formData.get("fare"));
-
-  if (!(end > start) || seats < 1 || seats > 6) {
-    throw new Error("Invalid time window or seat count");
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Invalid ride details");
   }
+
+  await ensureProfileExists(user);
 
   const { error } = await supabase.from("rides").insert({
     host_id: user.id,
-    landmark_id: Number(formData.get("landmark")),
-    pickup_point: String(formData.get("pickup")),
-    depart_start: start.toISOString(),
-    depart_end: end.toISOString(),
-    seats_total: seats,
-    total_fare: fare || null,
+    landmark_id: parsed.data.landmarkId,
+    pickup_point: parsed.data.pickupPoint,
+    depart_start: parsed.data.departStart.toISOString(),
+    depart_end: parsed.data.departEnd.toISOString(),
+    seats_total: parsed.data.seatsTotal,
+    total_fare: parsed.data.totalFare ?? null,
   });
   if (error) throw new Error(error.message);
 
@@ -45,7 +52,13 @@ export default async function NewRidePage() {
 
   return (
     <main className="mx-auto max-w-md p-6">
-      <div className="rounded-2xl bg-white p-6 shadow-md">
+      <Link
+        href="/rides"
+        className="text-sm font-medium text-indigo-600 hover:underline"
+      >
+        ← Back to all rides
+      </Link>
+      <div className="mt-4 rounded-2xl bg-white p-6 shadow-md">
         <h1 className="text-2xl font-bold text-indigo-600">Post a ride</h1>
         <form action={createRide} className="mt-5 flex flex-col gap-3">
           <label className="text-sm font-medium">Destination</label>
@@ -57,7 +70,7 @@ export default async function NewRidePage() {
 
           <label className="text-sm font-medium">Pickup point</label>
           <select name="pickup" className="rounded-lg border border-slate-300 p-3" required>
-            {PICKUPS.map((p) => <option key={p}>{p}</option>)}
+            {CAMPUS_PICKUPS.map((p) => <option key={p}>{p}</option>)}
           </select>
 
           <label className="text-sm font-medium">Leave from</label>
