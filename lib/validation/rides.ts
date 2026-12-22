@@ -55,6 +55,7 @@ export const seatRequestSchema = z.object({
     .min(1, "Request at least 1 seat")
     .max(6, "Cannot request more than 6 seats")
     .default(1),
+  joinWaitlist: z.boolean().optional().default(false),
 });
 
 export const requestDecisionSchema = z.object({

@@ -9,6 +9,7 @@ import {
   getAuthenticatedUser,
   unauthorizedResponse,
 } from "@/lib/auth/get-user";
+import { RideRequestError, withdrawRideRequest } from "@/lib/rides/requests";
 import { seatRequestSchema } from "@/lib/validation/rides";
 
 const uuidSchema = z.string().uuid("Invalid ride ID");
@@ -115,12 +116,17 @@ export async function POST(request: Request, { params }: RouteContext) {
   }
 
   const seatsLeft = ride.seatsTotal - ride.seatsTaken;
-  if (parsed.data.seatsRequested > seatsLeft) {
+  const shouldWaitlist =
+    parsed.data.joinWaitlist && parsed.data.seatsRequested > seatsLeft;
+
+  if (parsed.data.seatsRequested > seatsLeft && !parsed.data.joinWaitlist) {
     return NextResponse.json(
       { error: `Only ${seatsLeft} seat(s) remaining on this ride` },
       { status: 409 }
     );
   }
+
+  const targetStatus = shouldWaitlist ? "waitlisted" : "pending";
 
   const [existing] = await db
     .select()
@@ -133,7 +139,12 @@ export async function POST(request: Request, { params }: RouteContext) {
     )
     .limit(1);
 
-  if (existing && (existing.status === "pending" || existing.status === "approved")) {
+  if (
+    existing &&
+    (existing.status === "pending" ||
+      existing.status === "approved" ||
+      existing.status === "waitlisted")
+  ) {
     return NextResponse.json(
       { error: `You already have a ${existing.status} request for this ride` },
       { status: 409 }
@@ -145,7 +156,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       .update(rideRequests)
       .set({
         seatsRequested: parsed.data.seatsRequested,
-        status: "pending",
+        status: targetStatus,
         updatedAt: new Date().toISOString(),
       })
       .where(eq(rideRequests.id, existing.id))
@@ -160,9 +171,31 @@ export async function POST(request: Request, { params }: RouteContext) {
       rideId: ride.id,
       requesterId: user.id,
       seatsRequested: parsed.data.seatsRequested,
-      status: "pending",
+      status: targetStatus,
     })
     .returning();
 
   return NextResponse.json({ request: created }, { status: 201 });
+}
+
+export async function DELETE(_request: Request, { params }: RouteContext) {
+  const user = await getAuthenticatedUser();
+  if (!user) return unauthorizedResponse();
+
+  const { id } = await params;
+  const parsedId = uuidSchema.safeParse(id);
+  if (!parsedId.success) return badRequestResponse("Invalid ride ID");
+
+  try {
+    const result = await withdrawRideRequest({
+      rideId: parsedId.data,
+      userId: user.id,
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    if (err instanceof RideRequestError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
+  }
 }

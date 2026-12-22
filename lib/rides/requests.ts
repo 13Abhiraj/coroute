@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { rideRequests, rides } from "@/db/schema";
 
@@ -54,7 +54,7 @@ export async function decideRideRequest(params: {
       throw new RideRequestError(404, "Seat request not found");
     }
 
-    if (lockedReq.status !== "pending") {
+    if (lockedReq.status !== "pending" && lockedReq.status !== "waitlisted") {
       throw new RideRequestError(
         409,
         `This request has already been ${lockedReq.status}`
@@ -95,5 +95,96 @@ export async function decideRideRequest(params: {
       .returning();
 
     return { request: approved, ride: updatedRide };
+  });
+}
+
+/**
+ * Allows a student to withdraw a pending, waitlisted, or approved request.
+ * If an approved rider leaves, frees their seats atomically and promotes the
+ * earliest fitting waitlisted request to "pending" for host review.
+ */
+export async function withdrawRideRequest(params: {
+  rideId: string;
+  userId: string;
+}) {
+  const { rideId, userId } = params;
+
+  return db.transaction(async (tx) => {
+    const [lockedRide] = await tx
+      .select()
+      .from(rides)
+      .where(eq(rides.id, rideId))
+      .for("update");
+
+    if (!lockedRide) {
+      throw new RideRequestError(404, "Ride not found");
+    }
+
+    const [lockedReq] = await tx
+      .select()
+      .from(rideRequests)
+      .where(
+        and(eq(rideRequests.rideId, rideId), eq(rideRequests.requesterId, userId))
+      )
+      .for("update");
+
+    if (
+      !lockedReq ||
+      lockedReq.status === "withdrawn" ||
+      lockedReq.status === "declined"
+    ) {
+      throw new RideRequestError(404, "No active seat request to withdraw");
+    }
+
+    const now = new Date().toISOString();
+    const wasApproved = lockedReq.status === "approved";
+
+    let updatedRide = lockedRide;
+    let promotedRequest: typeof lockedReq | null = null;
+
+    if (wasApproved) {
+      const nextSeatsTaken = Math.max(
+        0,
+        lockedRide.seatsTaken - lockedReq.seatsRequested
+      );
+      const [savedRide] = await tx
+        .update(rides)
+        .set({ seatsTaken: nextSeatsTaken })
+        .where(eq(rides.id, lockedRide.id))
+        .returning();
+      updatedRide = savedRide;
+
+      const seatsAvailable = updatedRide.seatsTotal - updatedRide.seatsTaken;
+      const waitlisted = await tx
+        .select()
+        .from(rideRequests)
+        .where(
+          and(
+            eq(rideRequests.rideId, rideId),
+            eq(rideRequests.status, "waitlisted")
+          )
+        )
+        .orderBy(asc(rideRequests.createdAt));
+
+      const nextInLine = waitlisted.find(
+        (w) => w.seatsRequested <= seatsAvailable
+      );
+      if (nextInLine) {
+        const [promoted] = await tx
+          .update(rideRequests)
+          .set({ status: "pending", updatedAt: now })
+          .where(eq(rideRequests.id, nextInLine.id))
+          .returning();
+        promotedRequest = promoted;
+      }
+    }
+
+    const [withdrawn] = await tx
+      .update(rideRequests)
+      .set({ status: "withdrawn", updatedAt: now })
+      .where(eq(rideRequests.id, lockedReq.id))
+      .returning();
+
+    return { request: withdrawn, ride: updatedRide, promotedRequest };
   });
 }

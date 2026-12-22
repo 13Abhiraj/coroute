@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   landmarks,
@@ -48,6 +48,7 @@ export type RideDetailPayload = {
     totalFare: number | null;
     perPersonFare: number | null;
     status: string;
+    inviteCode: string | null;
     createdAt: string | null;
   };
   viewerId: string;
@@ -63,6 +64,106 @@ export type RideDetailPayload = {
   confirmedMembers: ConfirmedMember[];
   messages: RideMessageItem[];
 };
+
+export type UpcomingRideReminder = {
+  rideId: string;
+  landmarkName: string;
+  pickupPoint: string;
+  departStart: string;
+  startsInLabel: string;
+  role: "host" | "rider" | "waitlisted";
+  hostName: string;
+};
+
+function formatTimeUntil(departIso: string, nowMs: number): string {
+  const diffMin = Math.round((new Date(departIso).getTime() - nowMs) / 60_000);
+  if (diffMin <= 0) return "departing now";
+  if (diffMin < 60) return `in ${diffMin}m`;
+  const hrs = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  return mins > 0 ? `in ${hrs}h ${mins}m` : `in ${hrs}h`;
+}
+
+export async function getUpcomingRemindersForUser(
+  userId: string
+): Promise<UpcomingRideReminder[]> {
+  const now = new Date();
+  const windowStart = new Date(now.getTime() - 30 * 60_000).toISOString();
+  const windowEnd = new Date(now.getTime() + 48 * 3600_000).toISOString();
+
+  const hosted = await db
+    .select({
+      rideId: rides.id,
+      landmarkName: landmarks.name,
+      pickupPoint: rides.pickupPoint,
+      departStart: rides.departStart,
+      hostName: profiles.name,
+    })
+    .from(rides)
+    .innerJoin(landmarks, eq(rides.landmarkId, landmarks.id))
+    .innerJoin(profiles, eq(rides.hostId, profiles.id))
+    .where(
+      and(
+        eq(rides.hostId, userId),
+        eq(rides.status, "open"),
+        gte(rides.departStart, windowStart),
+        lte(rides.departStart, windowEnd)
+      )
+    )
+    .orderBy(asc(rides.departStart));
+
+  const joined = await db
+    .select({
+      rideId: rides.id,
+      landmarkName: landmarks.name,
+      pickupPoint: rides.pickupPoint,
+      departStart: rides.departStart,
+      hostName: profiles.name,
+      requestStatus: rideRequests.status,
+    })
+    .from(rideRequests)
+    .innerJoin(rides, eq(rideRequests.rideId, rides.id))
+    .innerJoin(landmarks, eq(rides.landmarkId, landmarks.id))
+    .innerJoin(profiles, eq(rides.hostId, profiles.id))
+    .where(
+      and(
+        eq(rideRequests.requesterId, userId),
+        or(
+          eq(rideRequests.status, "approved"),
+          eq(rideRequests.status, "waitlisted")
+        ),
+        eq(rides.status, "open"),
+        gte(rides.departStart, windowStart),
+        lte(rides.departStart, windowEnd)
+      )
+    )
+    .orderBy(asc(rides.departStart));
+
+  const nowMs = now.getTime();
+  const reminders: UpcomingRideReminder[] = [
+    ...hosted.map((h) => ({
+      ...h,
+      startsInLabel: formatTimeUntil(h.departStart, nowMs),
+      role: "host" as const,
+    })),
+    ...joined.map((j) => ({
+      rideId: j.rideId,
+      landmarkName: j.landmarkName,
+      pickupPoint: j.pickupPoint,
+      departStart: j.departStart,
+      startsInLabel: formatTimeUntil(j.departStart, nowMs),
+      hostName: j.hostName,
+      role: (j.requestStatus === "waitlisted" ? "waitlisted" : "rider") as
+        | "rider"
+        | "waitlisted",
+    })),
+  ].sort(
+    (a, b) =>
+      new Date(a.departStart).getTime() - new Date(b.departStart).getTime()
+  );
+
+  return reminders;
+}
 
 export async function getRideMembership(rideId: string, userId: string) {
   const [ride] = await db
@@ -119,6 +220,7 @@ export async function getRideDetailForUser(
       seatsTaken: rides.seatsTaken,
       totalFare: rides.totalFare,
       status: rides.status,
+      inviteCode: rides.inviteCode,
       createdAt: rides.createdAt,
     })
     .from(rides)
@@ -238,6 +340,7 @@ export async function getRideDetailForUser(
       totalFare: ride.totalFare,
       perPersonFare,
       status: ride.status,
+      inviteCode: isConfirmedMember ? ride.inviteCode : null,
       createdAt: ride.createdAt,
     },
     viewerId: userId,

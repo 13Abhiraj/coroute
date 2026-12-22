@@ -5,10 +5,12 @@ import Link from "next/link";
 import { CAMPUS_PICKUPS } from "@/lib/campus/pickups";
 import type { LandmarkMatchResult } from "@/lib/matching/landmarks";
 import type { RankableRide, RankedRideResult } from "@/lib/matching/ranking";
+import type { UpcomingRideReminder } from "@/lib/rides/queries";
 
 type Props = {
   initialRides: RankableRide[];
   currentUserId: string;
+  upcomingReminders: UpcomingRideReminder[];
 };
 
 type SearchResponse = {
@@ -48,7 +50,11 @@ function defaultWindowValues() {
   return { start: toIstLocal(start), end: toIstLocal(end) };
 }
 
-export function RidesBrowserClient({ initialRides, currentUserId }: Props) {
+export function RidesBrowserClient({
+  initialRides,
+  currentUserId,
+  upcomingReminders,
+}: Props) {
   const defaults = defaultWindowValues();
   const [query, setQuery] = useState("");
   const [pickupPoint, setPickupPoint] = useState<string>(CAMPUS_PICKUPS[0]);
@@ -199,6 +205,38 @@ export function RidesBrowserClient({ initialRides, currentUserId }: Props) {
 
   return (
     <div className="mt-5">
+      {upcomingReminders.length > 0 && (
+        <section className="mb-4 rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
+            Upcoming Ride Reminders (next 48h)
+          </p>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {upcomingReminders.map((rem) => (
+              <li
+                key={`${rem.rideId}-${rem.role}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs shadow-2xs"
+              >
+                <span>
+                  🔔 <strong>{rem.landmarkName}</strong> ({rem.pickupPoint}) ·{" "}
+                  <span className="font-medium text-indigo-700">
+                    {rem.startsInLabel}
+                  </span>{" "}
+                  <span className="text-slate-500">
+                    [{rem.role === "host" ? "Hosting" : rem.role === "waitlisted" ? "Waitlisted" : "Confirmed"}]
+                  </span>
+                </span>
+                <Link
+                  href={`/rides/${rem.rideId}`}
+                  className="font-medium text-indigo-600 hover:underline"
+                >
+                  Open →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <form
         onSubmit={handleSubmit}
         className="rounded-2xl bg-white p-4 shadow-sm"

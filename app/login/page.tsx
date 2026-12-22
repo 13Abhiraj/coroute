@@ -1,12 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-export default function LoginPage() {
+function getSafeNextPath(rawNext: string | null): string {
+  if (!rawNext || !rawNext.startsWith("/") || rawNext.startsWith("//")) {
+    return "/rides";
+  }
+  return rawNext;
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = createClient();
+
+  const nextPath = getSafeNextPath(searchParams.get("next"));
 
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
@@ -41,7 +51,7 @@ export default function LoginPage() {
       if (error) return setError(error.message);
     }
 
-    router.push("/rides");
+    router.push(nextPath);
     router.refresh();
   }
 
@@ -51,6 +61,11 @@ export default function LoginPage() {
         <h1 className="text-2xl font-bold text-indigo-600">
           {mode === "login" ? "Welcome back" : "Create account"}
         </h1>
+        {nextPath !== "/rides" && (
+          <p className="mt-1 text-xs text-slate-500">
+            Sign in to continue to your invited ride.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
           {mode === "signup" && (
@@ -107,5 +122,19 @@ export default function LoginPage() {
         </button>
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center p-6 text-center text-sm text-slate-500">
+          Loading...
+        </main>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

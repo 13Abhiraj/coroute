@@ -7,6 +7,7 @@ import { landmarks, profiles, rides } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { RidesBrowserClient } from "@/components/rides/rides-browser-client";
+import { getUpcomingRemindersForUser } from "@/lib/rides/queries";
 
 export default async function RidesPage() {
   await connection();
@@ -16,28 +17,31 @@ export default async function RidesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const openRides = await db
-    .select({
-      id: rides.id,
-      hostId: rides.hostId,
-      hostName: profiles.name,
-      landmarkId: rides.landmarkId,
-      landmarkName: landmarks.name,
-      landmarkLat: landmarks.lat,
-      landmarkLng: landmarks.lng,
-      pickupPoint: rides.pickupPoint,
-      departStart: rides.departStart,
-      departEnd: rides.departEnd,
-      seatsTotal: rides.seatsTotal,
-      seatsTaken: rides.seatsTaken,
-      totalFare: rides.totalFare,
-      status: rides.status,
-    })
-    .from(rides)
-    .innerJoin(landmarks, eq(rides.landmarkId, landmarks.id))
-    .innerJoin(profiles, eq(rides.hostId, profiles.id))
-    .where(eq(rides.status, "open"))
-    .orderBy(asc(rides.departStart));
+  const [openRides, upcomingReminders] = await Promise.all([
+    db
+      .select({
+        id: rides.id,
+        hostId: rides.hostId,
+        hostName: profiles.name,
+        landmarkId: rides.landmarkId,
+        landmarkName: landmarks.name,
+        landmarkLat: landmarks.lat,
+        landmarkLng: landmarks.lng,
+        pickupPoint: rides.pickupPoint,
+        departStart: rides.departStart,
+        departEnd: rides.departEnd,
+        seatsTotal: rides.seatsTotal,
+        seatsTaken: rides.seatsTaken,
+        totalFare: rides.totalFare,
+        status: rides.status,
+      })
+      .from(rides)
+      .innerJoin(landmarks, eq(rides.landmarkId, landmarks.id))
+      .innerJoin(profiles, eq(rides.hostId, profiles.id))
+      .where(eq(rides.status, "open"))
+      .orderBy(asc(rides.departStart)),
+    getUpcomingRemindersForUser(user.id),
+  ]);
 
   return (
     <main className="mx-auto max-w-lg p-6">
@@ -57,7 +61,11 @@ export default async function RidesPage() {
         </div>
       </div>
 
-      <RidesBrowserClient initialRides={openRides} currentUserId={user.id} />
+      <RidesBrowserClient
+        initialRides={openRides}
+        currentUserId={user.id}
+        upcomingReminders={upcomingReminders}
+      />
     </main>
   );
 }

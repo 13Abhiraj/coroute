@@ -15,7 +15,7 @@ export default async function RideDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; invited?: string }>;
 }) {
   await connection();
   const supabase = await createClient();
@@ -25,7 +25,7 @@ export default async function RideDetailPage({
   if (!user) redirect("/login");
 
   const { id } = await params;
-  const { edit } = await searchParams;
+  const { edit, invited } = await searchParams;
   const parsedId = uuidSchema.safeParse(id);
   if (!parsedId.success) notFound();
 
@@ -42,6 +42,7 @@ export default async function RideDetailPage({
       detail={detail}
       landmarks={landmarkList}
       initialEdit={edit === "1"}
+      invited={invited === "1"}
     />
   );
 }

@@ -15,6 +15,7 @@ type Props = {
   detail: RideDetailPayload;
   landmarks: LandmarkOption[];
   initialEdit?: boolean;
+  invited?: boolean;
 };
 
 function formatIst(iso: string) {
@@ -41,7 +42,12 @@ function toIstInputValue(iso: string) {
   return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
 }
 
-export function RideDetailClient({ detail, landmarks, initialEdit = false }: Props) {
+export function RideDetailClient({
+  detail,
+  landmarks,
+  initialEdit = false,
+  invited = false,
+}: Props) {
   const router = useRouter();
   const {
     ride,
@@ -62,6 +68,7 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
   const [sendingChat, setSendingChat] = useState(false);
   const [contactInput, setContactInput] = useState(viewerContact ?? "");
   const [savingContact, setSavingContact] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [landmarkId, setLandmarkId] = useState(String(ride.landmarkId));
   const [pickupPoint, setPickupPoint] = useState(ride.pickupPoint);
   const [departStart, setDepartStart] = useState(
@@ -169,6 +176,65 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
       router.refresh();
     } catch {
       setError("Network error while sending seat request");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleJoinWaitlist() {
+    setError("");
+    setNotice("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(`/api/rides/${ride.id}/requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seatsRequested: 1, joinWaitlist: true }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to join waitlist");
+        return;
+      }
+
+      setNotice("Added to waitlist! You will be notified if a seat opens up.");
+      router.refresh();
+    } catch {
+      setError("Network error while joining waitlist");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleWithdrawRequest() {
+    if (
+      myRequest?.status === "approved" &&
+      !window.confirm("Leave this ride? Your confirmed seat will be released.")
+    ) {
+      return;
+    }
+
+    setError("");
+    setNotice("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(`/api/rides/${ride.id}/requests`, {
+        method: "DELETE",
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to withdraw request");
+        return;
+      }
+
+      setNotice("You left / withdrew your request from this ride.");
+      router.refresh();
+    } catch {
+      setError("Network error while withdrawing request");
     } finally {
       setLoading(false);
     }
@@ -294,6 +360,18 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
     }
   }
 
+  async function handleCopyInvite() {
+    if (!ride.inviteCode) return;
+    const inviteUrl = `${window.location.origin}/join/${ride.inviteCode}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2000);
+    } catch {
+      setError(`Copy this invite link: ${inviteUrl}`);
+    }
+  }
+
   return (
     <main className="mx-auto max-w-lg p-6">
       <Link
@@ -302,6 +380,13 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
       >
         ← Back to all rides
       </Link>
+
+      {invited && !isConfirmedMember && !isCancelled && (
+        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+          You were invited to join {ride.hostName}&apos;s ride to{" "}
+          <strong>{ride.landmarkName}</strong>. Request a seat below!
+        </div>
+      )}
 
       <section className="mt-4 rounded-2xl bg-white p-6 shadow-md">
         <div className="flex items-start justify-between gap-3">
@@ -359,29 +444,47 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
           </p>
         )}
 
-        {isHost && !isCancelled && (
-          <div className="mt-5 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(!editing);
-                setError("");
-                setNotice("");
-              }}
-              className="rounded-lg border border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
-            >
-              {editing ? "Close editor" : "Edit ride"}
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={handleCancelRide}
-              className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-            >
-              Cancel ride
-            </button>
-          </div>
-        )}
+          {isHost && !isCancelled && (
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(!editing);
+                  setError("");
+                  setNotice("");
+                }}
+                className="rounded-lg border border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
+              >
+                {editing ? "Close editor" : "Edit ride"}
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleCancelRide}
+                className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+              >
+                Cancel ride
+              </button>
+            </div>
+          )}
+
+          {isConfirmedMember && !isCancelled && ride.inviteCode && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs">
+              <span className="text-slate-600">
+                Invite code:{" "}
+                <strong className="font-mono text-slate-900">
+                  {ride.inviteCode}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="rounded-lg bg-white px-3 py-1.5 font-medium text-indigo-600 shadow-2xs ring-1 ring-slate-200 hover:bg-indigo-50"
+              >
+                {copiedInvite ? "Copied link!" : "Copy invite link"}
+              </button>
+            </div>
+          )}
 
         {editing && isHost && !isCancelled && (
           <form
@@ -497,12 +600,17 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
                       </span>
                     </p>
                   </div>
-                  {req.status === "pending" && !isCancelled && (
+                  {(req.status === "pending" || req.status === "waitlisted") && !isCancelled && (
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={loading}
+                        disabled={loading || req.seatsRequested > seatsLeft}
                         onClick={() => handleDecision(req.id, "approved")}
+                        title={
+                          req.seatsRequested > seatsLeft
+                            ? "Not enough seats available right now"
+                            : "Approve request"
+                        }
                         className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-50"
                       >
                         Approve
@@ -526,26 +634,73 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
             This ride has been cancelled.
           </p>
         ) : myRequest?.status === "approved" ? (
-          <p className="mt-2 rounded-lg bg-green-50 p-3 text-sm font-medium text-green-700">
-            Confirmed! You have {myRequest.seatsRequested} seat(s) in this ride.
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-green-50 p-3 text-sm font-medium text-green-700">
+            <span>
+              Confirmed! You have {myRequest.seatsRequested} seat(s) in this ride.
+            </span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleWithdrawRequest}
+              className="rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+            >
+              Leave ride
+            </button>
+          </div>
         ) : myRequest?.status === "pending" ? (
-          <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-800">
-            Request pending ({myRequest.seatsRequested} seat(s)) — waiting for{" "}
-            {ride.hostName} to approve.
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-800">
+            <span>
+              Request pending ({myRequest.seatsRequested} seat(s)) — waiting for{" "}
+              {ride.hostName} to approve.
+            </span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleWithdrawRequest}
+              className="rounded-lg border border-amber-400 bg-white px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              Withdraw
+            </button>
+          </div>
+        ) : myRequest?.status === "waitlisted" ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-purple-50 p-3 text-sm font-medium text-purple-800">
+            <span>
+              On Waitlist ({myRequest.seatsRequested} seat) — moves to pending if
+              a seat opens!
+            </span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleWithdrawRequest}
+              className="rounded-lg border border-purple-300 bg-white px-3 py-1 text-xs font-medium text-purple-900 hover:bg-purple-100 disabled:opacity-50"
+            >
+              Leave waitlist
+            </button>
+          </div>
         ) : seatsLeft <= 0 ? (
-          <p className="mt-2 text-sm text-slate-500">
-            No seats remaining on this ride.
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3">
+            <span className="text-sm text-slate-600">
+              Ride is currently full (0 seats left).
+            </span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleJoinWaitlist}
+              className="rounded-lg bg-purple-600 px-4 py-2 text-xs font-medium text-white hover:bg-purple-700 disabled:opacity-50"
+            >
+              {loading ? "Joining..." : "Join Waitlist"}
+            </button>
+          </div>
         ) : (
           <form
             onSubmit={handleRequestSeat}
             className="mt-3 flex flex-wrap items-center gap-3"
           >
-            {myRequest?.status === "declined" && (
-              <p className="w-full text-xs text-red-600">
-                Your previous request was declined. You can send a new request:
+            {(myRequest?.status === "declined" ||
+              myRequest?.status === "withdrawn") && (
+              <p className="w-full text-xs text-slate-600">
+                Previous request status: {myRequest.status}. You can request
+                again:
               </p>
             )}
             <label className="text-sm text-slate-700">

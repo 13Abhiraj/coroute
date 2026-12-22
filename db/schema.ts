@@ -113,12 +113,18 @@ export const rides = pgTable(
     seatsTaken: integer("seats_taken").default(0).notNull(),
     totalFare: integer("total_fare"),
     status: text("status").default("open").notNull(),
+    inviteCode: text("invite_code")
+      .default(
+        sql`upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6))`
+      )
+      .notNull(),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "string",
     }).defaultNow(),
   },
-  () => [
+  (table) => [
+    unique("rides_invite_code_key").on(table.inviteCode),
     pgPolicy("hosts update own rides", {
       as: "permissive",
       for: "update",
