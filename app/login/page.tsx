@@ -10,6 +10,7 @@ export default function LoginPage() {
 
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
+  const [contact, setContact] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,7 +26,11 @@ export default function LoginPage() {
       if (data.user) {
         const { error: profileError } = await supabase
           .from("profiles")
-          .insert({ id: data.user.id, name });
+          .insert({
+            id: data.user.id,
+            name,
+            contact: contact.trim() || null,
+          });
         if (profileError) return setError(profileError.message);
       }
     } else {
@@ -49,13 +54,21 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
           {mode === "signup" && (
-            <input
-              className="rounded-lg border border-slate-300 p-3 outline-none focus:border-indigo-500"
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
+            <>
+              <input
+                className="rounded-lg border border-slate-300 p-3 outline-none focus:border-indigo-500"
+                placeholder="Your name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+              <input
+                className="rounded-lg border border-slate-300 p-3 outline-none focus:border-indigo-500"
+                placeholder="Phone / WhatsApp (optional, confirmed group only)"
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+              />
+            </>
           )}
           <input
             className="rounded-lg border border-slate-300 p-3 outline-none focus:border-indigo-500"

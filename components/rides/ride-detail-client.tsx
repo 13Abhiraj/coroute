@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CAMPUS_PICKUPS } from "@/lib/campus/pickups";
-import type { RideDetailPayload } from "@/lib/rides/queries";
+import type { RideDetailPayload, RideMessageItem } from "@/lib/rides/queries";
 
 type LandmarkOption = {
   id: number;
@@ -45,6 +45,8 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
   const router = useRouter();
   const {
     ride,
+    viewerId,
+    viewerContact,
     isHost,
     isConfirmedMember,
     myRequest,
@@ -55,6 +57,11 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
   const isCancelled = ride.status === "cancelled";
   const [editing, setEditing] = useState(Boolean(initialEdit && isHost && !isCancelled));
   const [seatsRequested, setSeatsRequested] = useState("1");
+  const [messages, setMessages] = useState<RideMessageItem[]>(detail.messages);
+  const [chatText, setChatText] = useState("");
+  const [sendingChat, setSendingChat] = useState(false);
+  const [contactInput, setContactInput] = useState(viewerContact ?? "");
+  const [savingContact, setSavingContact] = useState(false);
   const [landmarkId, setLandmarkId] = useState(String(ride.landmarkId));
   const [pickupPoint, setPickupPoint] = useState(ride.pickupPoint);
   const [departStart, setDepartStart] = useState(
@@ -201,6 +208,89 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
       setError("Network error while processing request");
     } finally {
       setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isConfirmedMember) return;
+
+    let active = true;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/rides/${ride.id}/messages`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && Array.isArray(data.messages)) {
+          setMessages(data.messages);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 5000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [isConfirmedMember, ride.id]);
+
+  async function handleSaveContact(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    setSavingContact(true);
+
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contact: contactInput.trim() || null }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to update contact");
+        return;
+      }
+
+      setNotice("Contact updated for confirmed group members.");
+      router.refresh();
+    } catch {
+      setError("Network error while saving contact");
+    } finally {
+      setSavingContact(false);
+    }
+  }
+
+  async function handleSendMessage(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = chatText.trim();
+    if (!trimmed) return;
+
+    setError("");
+    setSendingChat(true);
+
+    try {
+      const res = await fetch(`/api/rides/${ride.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: trimmed }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to send message");
+        return;
+      }
+
+      if (data.message) {
+        setMessages((prev) => [...prev, data.message]);
+      }
+      setChatText("");
+    } catch {
+      setError("Network error while sending message");
+    } finally {
+      setSendingChat(false);
     }
   }
 
@@ -488,30 +578,118 @@ export function RideDetailClient({ detail, landmarks, initialEdit = false }: Pro
           Confirmed Group Members
         </h2>
         {isConfirmedMember ? (
-          <ul className="mt-3 space-y-2 text-sm">
-            {confirmedMembers.map((m) => (
-              <li
-                key={m.id}
-                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
-              >
-                <span>
-                  <strong className="font-medium text-slate-900">
-                    {m.name}
-                  </strong>{" "}
-                  <span className="text-xs text-slate-500">
-                    ({m.role === "host" ? "Host" : `${m.seats} seat`})
+          <>
+            <ul className="mt-3 space-y-2 text-sm">
+              {confirmedMembers.map((m) => (
+                <li
+                  key={m.id}
+                  className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
+                >
+                  <span>
+                    <strong className="font-medium text-slate-900">
+                      {m.name}
+                    </strong>{" "}
+                    <span className="text-xs text-slate-500">
+                      ({m.role === "host" ? "Host" : `${m.seats} seat`})
+                    </span>
                   </span>
-                </span>
-                <span className="text-slate-600">
-                  {m.contact ?? "No contact added"}
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <span className="text-slate-600">
+                    {m.contact ?? "No contact added"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <form
+              onSubmit={handleSaveContact}
+              className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4"
+            >
+              <input
+                type="text"
+                value={contactInput}
+                onChange={(e) => setContactInput(e.target.value)}
+                placeholder="Your phone / WhatsApp (only visible to confirmed group)"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={savingContact}
+                className="rounded-lg border border-indigo-600 px-3 py-2 text-xs font-medium text-indigo-600 hover:bg-indigo-50 disabled:opacity-50"
+              >
+                {savingContact ? "Saving..." : "Save my contact"}
+              </button>
+            </form>
+          </>
         ) : (
           <p className="mt-2 text-sm text-slate-500">
             Contact details and the group coordination thread are visible only to
             confirmed members of this ride.
+          </p>
+        )}
+      </section>
+
+      <section className="mt-5 rounded-2xl bg-white p-6 shadow-md">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Group Coordination Thread
+        </h2>
+        {isConfirmedMember ? (
+          <>
+            <div className="mt-3 max-h-72 space-y-2.5 overflow-y-auto rounded-xl bg-slate-50 p-3">
+              {messages.length === 0 ? (
+                <p className="text-center text-sm text-slate-500">
+                  No messages yet. Coordinate pickup time or cab details here!
+                </p>
+              ) : (
+                messages.map((msg) => {
+                  const mine = msg.senderId === viewerId;
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
+                    >
+                      <span className="text-[11px] text-slate-500">
+                        {mine ? "You" : msg.senderName}
+                        {msg.createdAt && ` · ${formatIst(msg.createdAt)}`}
+                      </span>
+                      <p
+                        className={`mt-0.5 max-w-[85%] rounded-xl px-3 py-2 text-sm ${
+                          mine
+                            ? "bg-indigo-600 text-white"
+                            : "bg-white text-slate-800 shadow-xs"
+                        }`}
+                      >
+                        {msg.body}
+                      </p>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {!isCancelled && (
+              <form onSubmit={handleSendMessage} className="mt-3 flex gap-2">
+                <input
+                  type="text"
+                  value={chatText}
+                  onChange={(e) => setChatText(e.target.value)}
+                  placeholder="Write a message to your ride group..."
+                  maxLength={1000}
+                  className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingChat || !chatText.trim()}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {sendingChat ? "Sending..." : "Send"}
+                </button>
+              </form>
+            )}
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-slate-500">
+            Locked: only the host and approved riders can read or post messages
+            in this thread.
           </p>
         )}
       </section>
